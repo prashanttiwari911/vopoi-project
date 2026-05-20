@@ -1,0 +1,206 @@
+// VoPoI – Vote & Poll of India
+// Prisma Schema — MongoDB
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ════════════════════════════════
+// ENUMS
+// ════════════════════════════════
+
+enum UserRole {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+enum PollStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+  SCHEDULED
+  ARCHIVED
+}
+
+enum PollCategory {
+  POLITICS
+  SPORTS
+  ENTERTAINMENT
+  TECHNOLOGY
+  EDUCATION
+  HEALTH
+  ECONOMY
+  SOCIAL
+  OTHER
+}
+
+// ════════════════════════════════
+// MODELS
+// ════════════════════════════════
+
+model User {
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  email       String    @unique
+  name        String
+  avatar      String?
+  bio         String?
+  role        UserRole  @default(USER)
+  isVerified  Boolean   @default(false)
+  isBanned    Boolean   @default(false)
+  lastLogin   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  votes            Vote[]
+  pollsCreated     Poll[]           @relation("CreatedBy")
+  sessions         Session[]
+  analytics        UserAnalytics?
+  otpVerifications OTPVerification[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model Poll {
+  id            String       @id @default(auto()) @map("_id") @db.ObjectId
+  title         String
+  description   String?
+  category      PollCategory @default(OTHER)
+  status        PollStatus   @default(DRAFT)
+  isPublic      Boolean      @default(true)
+  isAnonymous   Boolean      @default(false)
+  allowMultiple Boolean      @default(false)
+  maxVotesPerUser Int        @default(1)
+  shareCode     String       @unique @default(cuid())
+  totalVotes    Int          @default(0)
+  viewCount     Int          @default(0)
+  tags          String[]     @default([])
+
+  startsAt    DateTime?
+  endsAt      DateTime?
+  scheduledAt DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  createdById String    @db.ObjectId
+  createdBy   User      @relation("CreatedBy", fields: [createdById], references: [id])
+  options     PollOption[]
+  votes       Vote[]
+  analytics   PollAnalytics?
+
+  @@index([status])
+  @@index([category])
+  @@index([createdById])
+  @@index([endsAt])
+  @@map("polls")
+}
+
+model PollOption {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  text      String
+  emoji     String?
+  color     String?
+  voteCount Int    @default(0)
+  order     Int    @default(0)
+
+  pollId String @db.ObjectId
+  poll   Poll   @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes  Vote[]
+
+  @@index([pollId])
+  @@map("poll_options")
+}
+
+model Vote {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  votedAt   DateTime @default(now())
+  ipAddress String?
+  userAgent String?
+
+  userId   String     @db.ObjectId
+  user     User       @relation(fields: [userId], references: [id])
+  pollId   String     @db.ObjectId
+  poll     Poll       @relation(fields: [pollId], references: [id])
+  optionId String     @db.ObjectId
+  option   PollOption @relation(fields: [optionId], references: [id])
+
+  @@unique([userId, pollId, optionId])
+  @@index([pollId])
+  @@index([userId])
+  @@index([votedAt])
+  @@map("votes")
+}
+
+model OTPVerification {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  email     String
+  otp       String
+  verified  Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  userId String? @db.ObjectId
+  user   User?   @relation(fields: [userId], references: [id])
+
+  @@index([email])
+  @@index([expiresAt])
+  @@map("otp_verifications")
+}
+
+model Session {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  token     String   @unique
+  isActive  Boolean  @default(true)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  userAgent String?
+  ipAddress String?
+
+  userId String @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PollAnalytics {
+  id                 String   @id @default(auto()) @map("_id") @db.ObjectId
+  totalVotes         Int      @default(0)
+  uniqueVoters       Int      @default(0)
+  peakConcurrent     Int      @default(0)
+  avgTimeToVote      Float?
+  shareCount         Int      @default(0)
+  completionRate     Float    @default(0)
+  hourlyDistribution String[] @default([])
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  pollId String @unique @db.ObjectId
+  poll   Poll   @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@map("poll_analytics")
+}
+
+model UserAnalytics {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  totalVotes   Int      @default(0)
+  pollsCreated Int      @default(0)
+  pollsWon     Int      @default(0)
+  streak       Int      @default(0)
+  lastActiveAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  userId String @unique @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@map("user_analytics")
+}
